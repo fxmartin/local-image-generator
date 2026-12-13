@@ -456,3 +456,41 @@ def test_make_backend_wires_image_strength(tmp_path):
     built = run.make_backend("mlx", settings)
     assert isinstance(built, MlxBackend)
     assert built._image_strength == 0.75
+
+
+def _fail_mflux_import_with(monkeypatch, error: BaseException) -> None:
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name.startswith("mflux"):
+            raise error
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+
+
+def test_missing_mflux_says_install_the_extra(tmp_path, monkeypatch):
+    _fail_mflux_import_with(monkeypatch, ModuleNotFoundError("no mflux", name="mflux"))
+    backend = MlxBackend(models_dir=tmp_path, platform="darwin", machine="arm64")
+    reason = backend.available().reason
+    assert "mflux not installed" in reason
+    assert "'mlx' extra" in reason
+
+
+def test_broken_transitive_import_reports_the_real_error(tmp_path, monkeypatch):
+    # mflux is installed but PIL fails under it (pillow 13 on uv's CPython 3.14.6).
+    error = ImportError("cannot import name '_IntegralLike' from 'numbers'")
+    _fail_mflux_import_with(monkeypatch, error)
+    backend = MlxBackend(models_dir=tmp_path, platform="darwin", machine="arm64")
+    reason = backend.available().reason
+    assert "_IntegralLike" in reason
+    assert "not installed" not in reason
+    assert "extra" not in reason
+
+
+def test_missing_non_mflux_module_is_not_blamed_on_mflux_install(tmp_path, monkeypatch):
+    _fail_mflux_import_with(monkeypatch, ModuleNotFoundError("No module named 'PIL'", name="PIL"))
+    backend = MlxBackend(models_dir=tmp_path, platform="darwin", machine="arm64")
+    reason = backend.available().reason
+    assert "PIL" in reason
+    assert "not installed" not in reason
