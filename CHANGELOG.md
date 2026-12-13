@@ -3,6 +3,18 @@
 Sections are generated per release from conventional commits
 (`python scripts/changelog.py X.Y.Z --since vPREV --write`).
 
+## [0.7.0] - 2026-12-13
+
+### Features
+
+- **remote:** send a bearer api key to gateways that require one
+
+### Bug fixes
+
+- **bench:** label ncnn vulkan on macos, stub vm_stat in doctor test
+- **config:** default output_dir to ~/Pictures/lig, ignore series/
+- **series:** default the series folder to ~/Pictures/lig-series
+
 ## [0.6.1] - 2026-10-30
 
 ### Bug fixes
