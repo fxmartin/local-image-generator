@@ -2,8 +2,9 @@
 
 import base64
 import json
+import os
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 import httpx
@@ -23,12 +24,33 @@ RETRY_BACKOFF_S = 1.0
 POLL_INTERVAL_S = 0.5
 # Health predates the `capabilities` field on older servers; assume the common case.
 FALLBACK_CAPABILITIES = Capabilities(supports_edit=True, supports_transparent=False, platforms=[])
+AUTH_STATUSES = (401, 403)
 _UNREACHABLE = (httpx.ConnectError, httpx.ConnectTimeout)
 
 
-def make_client() -> httpx.Client:
+class RemoteAuthError(EngineUnavailable):
+    """The host answered 401/403: the API key is missing or rejected (retrying cannot help)."""
+
+
+def auth_error(url: str, status: int) -> RemoteAuthError:
+    return RemoteAuthError(
+        f"{url} answered HTTP {status}: key missing or rejected "
+        "(set host_key_env for this host and export the variable)"
+    )
+
+
+def read_api_key(var: str, environ: Mapping[str, str] | None = None) -> str:
+    """The key held in environment variable `var`; its value is never echoed."""
+    value = (os.environ if environ is None else environ).get(var, "").strip()
+    if not value:
+        raise EngineUnavailable(f"API key variable {var} is not set or empty")
+    return value
+
+
+def make_client(api_key: str | None = None) -> httpx.Client:
     """Generation can take minutes, so only connecting has a deadline."""
-    return httpx.Client(timeout=httpx.Timeout(None, connect=CONNECT_TIMEOUT_S))
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else None
+    return httpx.Client(timeout=httpx.Timeout(None, connect=CONNECT_TIMEOUT_S), headers=headers)
 
 
 def fetch_health(client: httpx.Client, url: str) -> dict[str, Any]:
@@ -36,8 +58,12 @@ def fetch_health(client: httpx.Client, url: str) -> dict[str, Any]:
     target = f"{url.rstrip('/')}/v1/health"
     try:
         response = client.get(target, timeout=HEALTH_TIMEOUT_S)
+        if response.status_code in AUTH_STATUSES:
+            raise auth_error(url, response.status_code)
         response.raise_for_status()
         body = response.json()
+    except RemoteAuthError:
+        raise
     except (httpx.HTTPError, ValueError) as exc:
         raise EngineUnavailable(f"cannot reach {url}: {exc}") from exc
     if not isinstance(body, dict):
@@ -72,10 +98,11 @@ class RemoteBackend:
         client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
         wait: bool = False,
+        api_key: str | None = None,
     ) -> None:
         self.host_name = host_name
         self.url = url.rstrip("/")
-        self._client = client or make_client()
+        self._client = client or make_client(api_key)
         self._sleep = sleep
         # Queue generates on the daemon and poll the job, instead of holding one request open.
         self._wait = wait
@@ -220,6 +247,8 @@ class RemoteBackend:
             pass
 
     def _http_error(self, response: httpx.Response) -> EngineError:
+        if response.status_code in AUTH_STATUSES:
+            return auth_error(self.url, response.status_code)
         try:
             body = response.json()
         except ValueError:

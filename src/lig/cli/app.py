@@ -434,6 +434,7 @@ def doctor(
         _platform_info(resolved.settings.models_dir),
         _engine_factories(resolved.settings),
         hosts=resolved.settings.hosts,
+        host_key_env=resolved.settings.host_key_env,
     )
     if as_json:
         typer.echo(json.dumps(report, indent=2))

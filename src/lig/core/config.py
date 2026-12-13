@@ -10,13 +10,13 @@ from pathlib import Path
 from typing import Any
 
 import platformdirs
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 ENV_PREFIX = "LIG_"
 ENV_NESTED_SEP = "__"
 SIZE_MULTIPLE = 32
 # Tables whose keys are user-chosen names, so they stay one value instead of flattening.
-MAPPING_KEYS = frozenset({"hosts"})
+MAPPING_KEYS = frozenset({"hosts", "host_key_env"})
 
 
 class ConfigError(Exception):
@@ -102,6 +102,8 @@ class Settings(BaseModel):
     default_host: str | None = None
     # Remote `lig serve` daemons by name, e.g. m3max = "http://100.x.y.z:7860".
     hosts: dict[str, str] = {}
+    # Host name -> NAME of the environment variable holding its API key (never the key itself).
+    host_key_env: dict[str, str] = {}
     ncnn_binary: str | None = None
     ncnn_model_dir: Path | None = None
     steps: int = 40
@@ -125,6 +127,13 @@ class Settings(BaseModel):
             if not re.match(r"https?://[^/\s]+", url):
                 raise ValueError(f"host '{name}' must be an http(s) URL, got '{url}'")
         return value
+
+    @model_validator(mode="after")
+    def _key_env_hosts_known(self) -> "Settings":
+        unknown = sorted(set(self.host_key_env) - set(self.hosts))
+        if unknown:
+            raise ValueError(f"host_key_env names unknown host(s): {', '.join(unknown)}")
+        return self
 
     @field_validator("output_dir", "models_dir", "ncnn_model_dir")
     @classmethod
@@ -322,6 +331,12 @@ CONFIG_TEMPLATE = """\
 # Named `lig serve` daemons on the tailnet, selected with `--host NAME`.
 # [hosts]
 # m3max = "http://macbook-pro-m3-max.tailac3c7a.ts.net:7860"
+# larm = "http://100.84.13.82:8800/lig"
+
+# A gateway that needs `Authorization: Bearer <key>` (larm): name the environment variable
+# that holds the key per host. The key itself never goes in this file.
+# [host_key_env]
+# larm = "LIG_REMOTE_KEY"
 """
 
 

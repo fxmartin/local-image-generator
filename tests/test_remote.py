@@ -106,7 +106,7 @@ class Server:
 def server(monkeypatch):
     srv = Server()
     monkeypatch.setattr(
-        remote, "make_client", lambda: httpx.Client(transport=httpx.MockTransport(srv.handler))
+        remote, "make_client", lambda *_: httpx.Client(transport=httpx.MockTransport(srv.handler))
     )
     monkeypatch.setattr(remote.time, "sleep", lambda s: None)
     return srv
@@ -342,7 +342,7 @@ def test_unreachable_host_exits_4_with_url(tmp_path, monkeypatch):
         raise httpx.ConnectError("Connection refused", request=request)
 
     monkeypatch.setattr(
-        remote, "make_client", lambda: httpx.Client(transport=httpx.MockTransport(refuse))
+        remote, "make_client", lambda *_: httpx.Client(transport=httpx.MockTransport(refuse))
     )
     monkeypatch.setattr(remote.time, "sleep", lambda s: None)
     write_config(tmp_path, f'[hosts]\nm3max = "{URL}"\n')
@@ -377,7 +377,7 @@ def test_probe_host_reachable_and_unreachable(monkeypatch):
         raise httpx.ConnectError("no route", request=request)
 
     monkeypatch.setattr(
-        remote, "make_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+        remote, "make_client", lambda *_: httpx.Client(transport=httpx.MockTransport(handler))
     )
     up = doctor.probe_host("a", "http://up:1")
     down = doctor.probe_host("b", "http://down:1")
@@ -393,7 +393,7 @@ def test_doctor_lists_hosts(tmp_path, monkeypatch):
     monkeypatch.setattr(
         remote,
         "make_client",
-        lambda: httpx.Client(
+        lambda *_: httpx.Client(
             transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"engine": "sdcpp"}))
         ),
     )
@@ -402,3 +402,107 @@ def test_doctor_lists_hosts(tmp_path, monkeypatch):
     assert json.loads(result.output)["hosts"][0]["host"] == "m3max"
     table = runner.invoke(app, ["doctor"])
     assert "m3max" in table.output and URL in table.output
+
+
+# --- API key (gateway such as larm) ---
+
+GATEWAY = "http://100.1.2.3:8800/lig"
+
+
+def _gateway(seen, status=200):
+    def handler(request):
+        seen.append((request.method, request.url.path, request.headers.get("authorization")))
+        if status != 200:
+            return httpx.Response(status, json={"detail": "nope"})
+        if request.url.path.endswith("/v1/health"):
+            return httpx.Response(200, json={"engine": "sdcpp", "capabilities": CAPS})
+        if request.url.path.endswith("/jobs/j1") and request.method == "DELETE":
+            return httpx.Response(200, json={})
+        if request.url.path.endswith("/v1/generate") and "queue" in request.url.query.decode():
+            return httpx.Response(202, json={"id": "j1"})
+        if request.url.path.endswith("/jobs/j1"):
+            return httpx.Response(200, json={"state": "running", "progress": None})
+        return httpx.Response(200, json={})
+
+    return httpx.Client(
+        transport=httpx.MockTransport(handler), headers=remote.make_client("k3y").headers
+    )
+
+
+def test_make_client_sets_bearer_header_only_with_a_key():
+    assert remote.make_client("k3y").headers["authorization"] == "Bearer k3y"
+    assert "authorization" not in remote.make_client().headers
+
+
+def test_bearer_header_and_path_prefix_on_every_route(tmp_path):
+    seen: list = []
+    backend = RemoteBackend("larm", GATEWAY, client=_gateway(seen), sleep=lambda s: None)
+    backend.available()
+    backend._client.post(backend.url + "/v1/generate?stream=1", json={})
+    backend._client.post(backend.url + "/v1/edit", data={})
+    backend._client.post(backend.url + "/v1/generate?queue=1", json={})
+    backend._client.get(backend.url + "/v1/jobs/j1")
+    backend._cancel_job("j1")
+    assert len(seen) == 6
+    assert all(auth == "Bearer k3y" for _, _, auth in seen)
+    assert all(path.startswith("/lig/v1/") for _, path, _ in seen)
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_health_auth_failure_is_distinct_and_not_retried(status):
+    seen: list = []
+    sleeps: list = []
+    backend = RemoteBackend("larm", GATEWAY, client=_gateway(seen, status), sleep=sleeps.append)
+    availability = backend.available()
+    assert not availability.ok and "key missing or rejected" in availability.reason
+    assert len(seen) == 1 and sleeps == []
+
+
+def test_generate_401_raises_auth_error():
+    backend = RemoteBackend("larm", GATEWAY, client=_gateway([], 401), sleep=lambda s: None)
+    with pytest.raises(remote.RemoteAuthError, match="key missing or rejected"):
+        backend.generate(GenerateRequest(prompt="x"), None)
+
+
+def test_read_api_key_errors_name_the_variable_not_a_value():
+    with pytest.raises(EngineUnavailable, match="LIG_NOPE"):
+        remote.read_api_key("LIG_NOPE", {})
+    assert remote.read_api_key("V", {"V": " s3cret\n"}) == "s3cret"
+
+
+def test_make_backend_reads_key_from_env(monkeypatch):
+    from lig.core import run
+
+    settings = cfg.Settings(hosts={"larm": GATEWAY}, host_key_env={"larm": "LIG_REMOTE_KEY"})
+    monkeypatch.setenv("LIG_REMOTE_KEY", "abc")
+    backend = run.make_backend("remote", settings, host="larm")
+    assert backend._client.headers["authorization"] == "Bearer abc"
+    monkeypatch.delenv("LIG_REMOTE_KEY")
+    with pytest.raises(EngineUnavailable, match="LIG_REMOTE_KEY"):
+        run.make_backend("remote", settings, host="larm")
+
+
+def test_host_key_env_must_name_a_known_host():
+    with pytest.raises(ValueError, match="unknown host"):
+        cfg.Settings(hosts={}, host_key_env={"ghost": "X"})
+
+
+def test_probe_host_reports_unauthorized_not_unreachable(monkeypatch):
+    seen: list = []
+    monkeypatch.setenv("LIG_REMOTE_KEY", "bad")
+    monkeypatch.setattr(
+        remote,
+        "make_client",
+        lambda key=None: httpx.Client(
+            transport=httpx.MockTransport(lambda r: httpx.Response(401, json={}))
+        ),
+    )
+    row = doctor.probe_host("larm", GATEWAY, "LIG_REMOTE_KEY")
+    assert row["status"] == "unauthorized" and "key missing or rejected" in row["reason"]
+    assert "bad" not in row["reason"] and seen == []
+
+
+def test_probe_host_unset_key_variable_is_unreachable_with_reason(monkeypatch):
+    monkeypatch.delenv("LIG_REMOTE_KEY", raising=False)
+    row = doctor.probe_host("larm", GATEWAY, "LIG_REMOTE_KEY")
+    assert "LIG_REMOTE_KEY" in row["reason"]
