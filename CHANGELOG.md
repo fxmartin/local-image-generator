@@ -3,6 +3,12 @@
 Sections are generated per release from conventional commits
 (`python scripts/changelog.py X.Y.Z --since vPREV --write`).
 
+## [0.7.1] - 2026-12-13
+
+### Bug fixes
+
+- **deps:** pin pillow below 13 and report real mflux import errors
+
 ## [0.7.0] - 2026-12-13
 
 ### Features
