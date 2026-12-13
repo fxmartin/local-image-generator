@@ -96,6 +96,8 @@ def build_backend(engine: str, platform_name: str = sys.platform) -> str:
         return "none"
     if engine == "mlx":
         return "mlx"
+    if engine == "ncnn":  # qwenimage-ncnn-vulkan is Vulkan on every platform (MoltenVK on macOS)
+        return "vulkan"
     return "metal" if platform_name == "darwin" else "vulkan"
 
 
