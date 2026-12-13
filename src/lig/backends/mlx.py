@@ -179,9 +179,18 @@ class MlxBackend:
         os.environ.setdefault(CACHE_DIR_ENV, str(self._models_dir / CACHE_SUBDIR))
         try:
             from mflux.models.qwen21.variants.txt2img.qwen_image_21 import QwenImage21
-        except ImportError as error:
+        except ModuleNotFoundError as error:
+            if error.name == "mflux" or (error.name or "").startswith("mflux."):
+                raise EngineUnavailable(
+                    f"mflux not installed: {error}; install the 'mlx' extra"
+                ) from error
             raise EngineUnavailable(
-                f"mflux not installed: {error}; install the 'mlx' extra"
+                f"mflux failed to import: {type(error).__name__}: {error}"
+            ) from error
+        except ImportError as error:
+            # mflux is present but a dependency (e.g. PIL) is broken: surface the real error.
+            raise EngineUnavailable(
+                f"mflux failed to import: {type(error).__name__}: {error}"
             ) from error
         return QwenImage21
 
