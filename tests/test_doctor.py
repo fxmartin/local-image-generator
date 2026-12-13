@@ -214,6 +214,8 @@ def test_probe_memory_sysconf_fallback_and_unknown(monkeypatch):
 
     monkeypatch.setattr(doctor.Path, "read_text", no_proc)
     monkeypatch.setattr(doctor.os, "sysconf", lambda name: 4096)
+    # vm_stat exists on macOS, so stub it too or the real one answers there.
+    monkeypatch.setattr(doctor, "_vm_stat_available", lambda: None)
     assert doctor.probe_memory() == (4096 * 4096, None)
 
     def bad(name):
