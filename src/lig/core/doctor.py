@@ -173,12 +173,15 @@ def _engine_row(
     }
 
 
-def probe_host(name: str, url: str) -> dict[str, Any]:
+def probe_host(name: str, url: str, api_key_env: str | None = None) -> dict[str, Any]:
     """One health request, no retry: doctor should answer fast about a dead host."""
     row: dict[str, Any] = {"host": name, "url": url, "status": "unreachable", "engine": None}
     try:
-        with remote.make_client() as client:
+        api_key = remote.read_api_key(api_key_env) if api_key_env else None
+        with remote.make_client(api_key) as client:
             health = remote.fetch_health(client, url)
+    except remote.RemoteAuthError as exc:
+        return {**row, "status": "unauthorized", "reason": str(exc)}
     except EngineUnavailable as exc:
         return {**row, "reason": str(exc)}
     return {**row, "status": "reachable", "engine": health.get("engine"), "reason": ""}
@@ -189,12 +192,15 @@ def build_report(
     engines: Mapping[str, Callable[[], Backend]],
     registry: Registry | None = None,
     hosts: Mapping[str, str] | None = None,
-    host_probe: Callable[[str, str], dict[str, Any]] = probe_host,
+    host_probe: Callable[..., dict[str, Any]] = probe_host,
+    host_key_env: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     models_dir = Path(info.models_dir)
     registry = registry or load_registry()
     return {
         "platform": asdict(info),
         "engines": [_engine_row(n, f, models_dir, registry) for n, f in sorted(engines.items())],
-        "hosts": [host_probe(n, u) for n, u in sorted((hosts or {}).items())],
+        "hosts": [
+            host_probe(n, u, (host_key_env or {}).get(n)) for n, u in sorted((hosts or {}).items())
+        ],
     }

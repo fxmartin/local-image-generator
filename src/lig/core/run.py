@@ -13,7 +13,7 @@ from PIL import Image, UnidentifiedImageError
 
 from lig.backends.base import Availability, Backend, EngineUnavailable, ProgressCallback
 from lig.backends.registry import BACKENDS, get_backend
-from lig.backends.remote import RemoteBackend
+from lig.backends.remote import RemoteBackend, read_api_key
 from lig.core import config as cfg
 from lig.core import memory
 from lig.core.doctor import probe_memory
@@ -226,7 +226,10 @@ def make_backend(
 ) -> Backend:
     """Instantiate the named engine; an unknown name raises."""
     if name == "remote":
-        return RemoteBackend(*resolve_host(settings, host), wait=wait)
+        host_name, url = resolve_host(settings, host)
+        key_var = settings.host_key_env.get(host_name)
+        api_key = read_api_key(key_var) if key_var else None
+        return RemoteBackend(host_name, url, wait=wait, api_key=api_key)
     if name not in BACKENDS:
         raise UsageError(f"unknown engine '{name}'; known engines: {', '.join(sorted(BACKENDS))}")
     if name == "sdcpp":

@@ -199,3 +199,9 @@
 ## Epic Progress
 - [ ] 06.1-001 (3) · [ ] 06.2-001 (3) · [ ] 06.2-002 (5) · [ ] 06.2-003 (3) · [ ] 06.2-004 (3) · [ ] 06.2-005 (2) · [ ] 06.3-001 (5) · [ ] 06.3-002 (2)
 - **Completed**: 0 / 26 points
+
+## Follow-up: API key for gateways (issue #83)
+
+- `[host_key_env]` maps a host name to the environment variable holding its bearer key; the remote
+  backend and `lig doctor` send `Authorization: Bearer <key>` on every request.
+- 401/403 is reported as "key missing or rejected" (doctor status `unauthorized`), never retried.

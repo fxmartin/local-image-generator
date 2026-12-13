@@ -157,7 +157,7 @@ def test_cli_wait_flag_builds_a_waiting_remote_backend(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.chdir(tmp_path)
     api = create_app(FakeBackend(), load_registry(), tmp_path)
-    monkeypatch.setattr(remote, "make_client", lambda: TestClient(api))
+    monkeypatch.setattr(remote, "make_client", lambda *_: TestClient(api))
     result = runner.invoke(
         app,
         ["generate", "a cat", "--host", URL, "--wait", "--size", "256x256", "--steps", "2", "-q"],
