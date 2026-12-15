@@ -17,6 +17,10 @@ env vars, e.g. `LIG_SERVE__BIND`.
   `["--model-args", "qwen_image_2_1_prefix_cache=false"]`.
 - `engines.mlx.quantize` (`"4"`, `"8"` or `"none"`; env `LIG_ENGINES__MLX__QUANTIZE`; default
   `"8"`) selects mflux's `QwenImage21` quantization; `"none"` runs bf16.
+- `engines.mlx.model_path` (directory; env `LIG_ENGINES__MLX__MODEL_PATH`; default unset) loads a
+  checkpoint saved by `mflux-save --model qwen-image-2.1 --quantize 8 --path DIR` instead of
+  quantizing the ~30 GB bf16 weights on every load (434 s vs 3.8 s on the M3 Max). `quantize` is
+  ignored when it is set; a missing directory makes the engine unavailable.
 - `engines.mlx.image_strength` (`0.0`-`1.0`; env `LIG_ENGINES__MLX__IMAGE_STRENGTH`; default
   `0.6`) is the mflux img2img strength `lig edit --engine mlx` uses when `--strength` is
   omitted.

@@ -53,9 +53,10 @@ class FakeQwenImage21:
 
     instances = 0
 
-    def __init__(self, quantize: int | None = None) -> None:
+    def __init__(self, quantize: int | None = None, model_path: str | None = None) -> None:
         FakeQwenImage21.instances += 1
         self.quantize = quantize
+        self.model_path = model_path
         self.bits = quantize
         self.callbacks = _FakeCallbacks()
         self.last_kwargs: dict | None = None
@@ -494,3 +495,58 @@ def test_missing_non_mflux_module_is_not_blamed_on_mflux_install(tmp_path, monke
     reason = backend.available().reason
     assert "PIL" in reason
     assert "not installed" not in reason
+
+
+def test_model_path_loads_prequantized_checkpoint_without_quantize(tmp_path):
+    checkpoint = tmp_path / "qwen-image-2.1-q8"
+    checkpoint.mkdir()
+    backend = MlxBackend(
+        models_dir=tmp_path,
+        platform="darwin",
+        machine="arm64",
+        model_cls=FakeQwenImage21,
+        model_path=checkpoint,
+    )
+    result = backend.generate(GenerateRequest(prompt="x", steps=2, width=256, height=256), None)
+    model = backend._model
+    assert model.model_path == str(checkpoint)
+    assert model.quantize is None
+    assert result.weights[0].name == "qwen-image-2.1-qwen-image-2.1-q8"
+
+
+def test_model_path_expands_user(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "ckpt").mkdir()
+    backend = MlxBackend(
+        models_dir=tmp_path,
+        platform="darwin",
+        machine="arm64",
+        model_cls=FakeQwenImage21,
+        model_path="~/ckpt",
+    )
+    assert backend._load().model_path == str(tmp_path / "ckpt")
+
+
+def test_missing_model_path_is_unavailable_with_clear_message(tmp_path):
+    backend = MlxBackend(
+        models_dir=tmp_path,
+        platform="darwin",
+        machine="arm64",
+        model_cls=FakeQwenImage21,
+        model_path=tmp_path / "nope",
+    )
+    with pytest.raises(EngineUnavailable, match="engines.mlx.model_path.*nope"):
+        backend.generate(GenerateRequest(prompt="x", steps=2, width=256, height=256), None)
+    assert FakeQwenImage21.instances == 0
+
+
+def test_without_model_path_still_quantizes(backend):
+    assert backend._load().model_path is None
+    assert backend._model.quantize == 8
+
+
+def test_run_passes_model_path_from_settings(tmp_path):
+    settings = cfg.Settings(
+        models_dir=tmp_path, engines={"mlx": {"model_path": str(tmp_path / "q8")}}
+    )
+    assert run.make_backend("mlx", settings)._model_path == tmp_path / "q8"
