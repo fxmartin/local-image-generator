@@ -194,6 +194,7 @@ def build_report(
     hosts: Mapping[str, str] | None = None,
     host_probe: Callable[..., dict[str, Any]] = probe_host,
     host_key_env: Mapping[str, str] | None = None,
+    mlx_model_path: Path | None = None,
 ) -> dict[str, Any]:
     models_dir = Path(info.models_dir)
     registry = registry or load_registry()
@@ -203,4 +204,9 @@ def build_report(
         "hosts": [
             host_probe(n, u, (host_key_env or {}).get(n)) for n, u in sorted((hosts or {}).items())
         ],
+        "mlx_model_path": {
+            "set": mlx_model_path is not None,
+            "path": None if mlx_model_path is None else str(mlx_model_path),
+            "is_dir": mlx_model_path is not None and mlx_model_path.expanduser().is_dir(),
+        },
     }
