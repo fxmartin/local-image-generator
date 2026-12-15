@@ -3,6 +3,12 @@
 Sections are generated per release from conventional commits
 (`python scripts/changelog.py X.Y.Z --since vPREV --write`).
 
+## [0.7.3] - 2026-12-15
+
+### Bug fixes
+
+- **mlx:** report model_path in doctor, fix doubled weights label
+
 ## [0.7.2] - 2026-12-15
 
 ### Features
