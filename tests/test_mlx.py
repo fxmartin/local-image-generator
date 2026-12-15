@@ -8,12 +8,13 @@ import builtins
 import io
 import os
 import threading
+from pathlib import Path
 
 import pytest
 from PIL import Image
 
 from lig.backends.base import Backend, EngineError, EngineUnavailable
-from lig.backends.mlx import MlxBackend
+from lig.backends.mlx import MlxBackend, _weights_name
 from lig.backends.registry import get_backend
 from lig.core import config as cfg
 from lig.core import run
@@ -511,7 +512,7 @@ def test_model_path_loads_prequantized_checkpoint_without_quantize(tmp_path):
     model = backend._model
     assert model.model_path == str(checkpoint)
     assert model.quantize is None
-    assert result.weights[0].name == "qwen-image-2.1-qwen-image-2.1-q8"
+    assert result.weights[0].name == "qwen-image-2.1-q8"
 
 
 def test_model_path_expands_user(tmp_path, monkeypatch):
@@ -550,3 +551,8 @@ def test_run_passes_model_path_from_settings(tmp_path):
         models_dir=tmp_path, engines={"mlx": {"model_path": str(tmp_path / "q8")}}
     )
     assert run.make_backend("mlx", settings)._model_path == tmp_path / "q8"
+
+
+def test_weights_name_prefixes_directory_lacking_model_name():
+    assert _weights_name("8", Path("/m/custom-q8")) == "qwen-image-2.1-custom-q8"
+    assert _weights_name("8", Path("/m/qwen-image-2.1-q8")) == "qwen-image-2.1-q8"

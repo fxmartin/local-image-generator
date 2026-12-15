@@ -70,7 +70,9 @@ def _quantize_arg(quantize: str) -> int | None:
 
 def _weights_name(quantize: str, model_path: Path | None = None) -> str:
     if model_path is not None:
-        return f"qwen-image-2.1-{model_path.name}"
+        # The documented path already ends in qwen-image-2.1-q8; don't double the prefix.
+        name = model_path.name
+        return name if "qwen-image-2.1" in name else f"qwen-image-2.1-{name}"
     return "qwen-image-2.1-bf16" if quantize == "none" else f"qwen-image-2.1-q{quantize}"
 
 
