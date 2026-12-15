@@ -435,6 +435,7 @@ def doctor(
         _engine_factories(resolved.settings),
         hosts=resolved.settings.hosts,
         host_key_env=resolved.settings.host_key_env,
+        mlx_model_path=resolved.settings.engines.mlx.model_path,
     )
     if as_json:
         typer.echo(json.dumps(report, indent=2))
@@ -462,6 +463,12 @@ def doctor(
     console.print(facts)
     console.print()
     console.print(engines)
+    mlx_path = report["mlx_model_path"]
+    if mlx_path["set"]:
+        kind = "directory" if mlx_path["is_dir"] else "NOT a directory"
+        console.print(Text(f"engines.mlx.model_path: {mlx_path['path']} ({kind})"))
+    else:
+        console.print("engines.mlx.model_path: not set")
     if report["hosts"]:
         hosts = Table("host", "url", "status", "engine", box=None, pad_edge=False)
         for row in report["hosts"]:

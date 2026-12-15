@@ -252,3 +252,24 @@ def test_cli_default_seams_and_config_error(monkeypatch, tmp_path):
     monkeypatch.setattr(cli_app.cfg, "load_settings", bad)
     result = runner.invoke(cli_app.app, ["doctor"])
     assert result.exit_code == 1
+
+
+def test_report_mlx_model_path_states(tmp_path):
+    unset = doctor.build_report(xps_info(), {}, registry=_registry())["mlx_model_path"]
+    assert unset == {"set": False, "path": None, "is_dir": False}
+    good = doctor.build_report(xps_info(), {}, registry=_registry(), mlx_model_path=tmp_path)
+    assert good["mlx_model_path"] == {"set": True, "path": str(tmp_path), "is_dir": True}
+    bad = doctor.build_report(
+        xps_info(), {}, registry=_registry(), mlx_model_path=tmp_path / "nope"
+    )
+    assert bad["mlx_model_path"]["set"] and not bad["mlx_model_path"]["is_dir"]
+
+
+def test_cli_reports_mlx_model_path(monkeypatch, tmp_path):
+    _patch(monkeypatch)
+    monkeypatch.setenv("LIG_MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("LIG_ENGINES__MLX__MODEL_PATH", str(tmp_path / "nope"))
+    data = json.loads(runner.invoke(cli_app.app, ["doctor", "--json"]).output)
+    assert data["mlx_model_path"]["is_dir"] is False
+    out = " ".join(runner.invoke(cli_app.app, ["doctor"]).output.split())
+    assert "engines.mlx.model_path:" in out and "NOT a directory" in out
