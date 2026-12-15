@@ -3,6 +3,12 @@
 Sections are generated per release from conventional commits
 (`python scripts/changelog.py X.Y.Z --since vPREV --write`).
 
+## [0.7.2] - 2026-12-15
+
+### Features
+
+- **mlx:** load pre-quantized mflux checkpoint via model_path
+
 ## [0.7.1] - 2026-12-13
 
 ### Bug fixes
