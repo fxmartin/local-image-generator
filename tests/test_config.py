@@ -243,3 +243,9 @@ def test_template_host_example_uses_the_serve_default_port():
 
     example = next(line for line in cfg.CONFIG_TEMPLATE.splitlines() if line.startswith("# m3max"))
     assert example.endswith(f':{DEFAULT_PORT}"')
+
+
+def test_mlx_model_path_default_none_and_env_override(tmp_path):
+    assert cfg.Settings().engines.mlx.model_path is None
+    res = cfg.load_settings(env={"LIG_ENGINES__MLX__MODEL_PATH": "~/q8"}, path=tmp_path / "x.toml")
+    assert res.settings.engines.mlx.model_path == Path("~/q8").expanduser()
