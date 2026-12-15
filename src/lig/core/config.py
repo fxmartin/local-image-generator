@@ -72,6 +72,13 @@ class MlxSettings(BaseModel):
     quantize: str = "8"
     # mflux's img2img `image_strength` default when `lig edit` doesn't pass `--strength`.
     image_strength: float = Field(default=0.6, ge=0.0, le=1.0)
+    # A checkpoint saved by `mflux-save`; loads in seconds and ignores `quantize`.
+    model_path: Path | None = None
+
+    @field_validator("model_path")
+    @classmethod
+    def _expand_model_path(cls, value: Path | None) -> Path | None:
+        return None if value is None else value.expanduser()
 
     @field_validator("quantize", mode="before")
     @classmethod
@@ -302,6 +309,11 @@ CONFIG_TEMPLATE = """\
 # Quantization for the mlx engine's QwenImage21: "4", "8" (default) or "none" (bf16)
 # (env: LIG_ENGINES__MLX__QUANTIZE).
 # engines.mlx.quantize = "8"
+
+# A pre-quantized mflux checkpoint (from `mflux-save --model qwen-image-2.1 --quantize 8
+# --path DIR`) for the mlx engine: loads in seconds instead of quantizing bf16 on every load;
+# `quantize` is then ignored (env: LIG_ENGINES__MLX__MODEL_PATH).
+# engines.mlx.model_path = "~/.local/share/lig/models/qwen-image-2.1-q8"
 
 # Default mflux img2img strength for `lig edit --engine mlx` when --strength is omitted, 0.0-1.0
 # (env: LIG_ENGINES__MLX__IMAGE_STRENGTH).

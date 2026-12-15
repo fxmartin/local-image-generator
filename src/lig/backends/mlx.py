@@ -68,7 +68,9 @@ def _quantize_arg(quantize: str) -> int | None:
     return None if quantize == "none" else int(quantize)
 
 
-def _weights_name(quantize: str) -> str:
+def _weights_name(quantize: str, model_path: Path | None = None) -> str:
+    if model_path is not None:
+        return f"qwen-image-2.1-{model_path.name}"
     return "qwen-image-2.1-bf16" if quantize == "none" else f"qwen-image-2.1-q{quantize}"
 
 
@@ -146,6 +148,7 @@ class MlxBackend:
         models_dir: Path,
         *,
         quantize: str = DEFAULT_QUANTIZE,
+        model_path: Path | str | None = None,
         image_strength: float = DEFAULT_IMAGE_STRENGTH,
         platform: str = sys.platform,
         machine: str = platform_module.machine(),
@@ -153,6 +156,7 @@ class MlxBackend:
     ) -> None:
         self._models_dir = models_dir
         self._quantize = quantize
+        self._model_path = None if model_path is None else Path(model_path).expanduser()
         self._image_strength = image_strength
         self._platform = platform
         self._machine = machine
@@ -223,7 +227,16 @@ class MlxBackend:
         if self._model is not None:
             return self._model
         model_cls = self._model_cls or self._import_model_cls()
-        self._model = model_cls(quantize=_quantize_arg(self._quantize))
+        if self._model_path is None:
+            self._model = model_cls(quantize=_quantize_arg(self._quantize))
+        else:
+            if not self._model_path.is_dir():
+                raise EngineUnavailable(
+                    f"engines.mlx.model_path {self._model_path} is not a directory; "
+                    "create it with `mflux-save --model qwen-image-2.1 --quantize 8 --path ...`"
+                )
+            # The quantization level is read from the checkpoint's saved metadata.
+            self._model = model_cls(model_path=str(self._model_path))
         self._model.callbacks.register(self._progress)
         self.loaded = True
         return self._model
@@ -276,7 +289,9 @@ class MlxBackend:
             request=request,
             engine=ENGINE,
             engine_version=self.version(),
-            weights=[WeightsUsed(name=_weights_name(self._quantize), sha256=UNHASHED)],
+            weights=[
+                WeightsUsed(name=_weights_name(self._quantize, self._model_path), sha256=UNHASHED)
+            ],
             timings=Timings(
                 load_s=load_s, per_step_s=(total - load_s) / request.steps, total_s=total
             ),

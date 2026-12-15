@@ -248,6 +248,7 @@ def make_backend(
             name,
             models_dir=settings.models_dir,
             quantize=settings.engines.mlx.quantize,
+            model_path=settings.engines.mlx.model_path,
             image_strength=settings.engines.mlx.image_strength,
         )
     return get_backend(name)
